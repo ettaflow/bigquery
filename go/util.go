@@ -116,7 +116,7 @@ func isRetryableError(err error) bool {
 		return true
 	}
 
-	retryableReasons := []string{"backendError", "internalError"}
+	retryableReasons := []string{"backendError", "internalError", "rateLimitExceeded"}
 	switch e := err.(type) {
 	case *googleapi.Error:
 		var reason string
@@ -128,7 +128,7 @@ func isRetryableError(err error) bool {
 			}
 		}
 
-		if slices.Contains([]int{http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout}, e.Code) {
+		if slices.Contains([]int{http.StatusTooManyRequests, http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout}, e.Code) {
 			return true
 		}
 

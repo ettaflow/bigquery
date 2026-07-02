@@ -371,14 +371,10 @@ func ParseBigQueryURIToParams(uri string) (map[string]string, error) {
 				}
 			}
 
-			decodedCreds, err := url.QueryUnescape(authCredentials)
-			if err != nil {
-				return nil, adbc.Error{
-					Code: adbc.StatusInvalidArgument,
-					Msg:  fmt.Sprintf("[bq] invalid AuthCredentials format: %v", err),
-				}
-			}
-			params[OptionAuthCredentials] = decodedCreds
+			// queryParams.Get already URL-decodes via url.ParseQuery; do not
+			// call url.QueryUnescape again, or base64 '+' chars in the key
+			// would be corrupted into spaces.
+			params[OptionAuthCredentials] = authCredentials
 			queryParams.Del("AuthCredentials")
 		case 2:
 			params[OptionAuthType] = OptionValueAuthTypeJSONCredentialString
@@ -391,14 +387,10 @@ func ParseBigQueryURIToParams(uri string) (map[string]string, error) {
 				}
 			}
 
-			decodedCreds, err := url.QueryUnescape(authCredentials)
-			if err != nil {
-				return nil, adbc.Error{
-					Code: adbc.StatusInvalidArgument,
-					Msg:  fmt.Sprintf("[bq] invalid AuthCredentials format: %v", err),
-				}
-			}
-			params[OptionAuthCredentials] = decodedCreds
+			// queryParams.Get already URL-decodes via url.ParseQuery; do not
+			// call url.QueryUnescape again, or base64 '+' chars in the key
+			// would be corrupted into spaces.
+			params[OptionAuthCredentials] = authCredentials
 			queryParams.Del("AuthCredentials")
 		case 3:
 			params[OptionAuthType] = OptionValueAuthTypeUserAuthentication
