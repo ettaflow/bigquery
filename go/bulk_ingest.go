@@ -26,6 +26,9 @@ import (
 	"github.com/adbc-drivers/driverbase-go/driverbase"
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow"
+	"github.com/apache/arrow-go/v18/parquet"
+	"github.com/apache/arrow-go/v18/parquet/compress"
+	"github.com/apache/arrow-go/v18/parquet/pqarrow"
 	"github.com/google/uuid"
 )
 
@@ -142,6 +145,54 @@ func (bi *bigqueryBulkIngestImpl) CreateSink(ctx context.Context, options *drive
 		f:    f,
 		path: filename,
 	}, nil
+}
+
+// Serialize overrides the driverbase ParquetIngestImpl.Serialize to disable
+// Parquet column statistics. Statistics cause the Parquet writer to hold raw
+// byte pointers into Arrow buffers, which creates a use-after-free if batches
+// are released before the Parquet file is closed. Disabling stats is safe
+// because the Parquet file is temporary (loaded by BigQuery's Load API and
+// then deleted) and BigQuery maintains its own table statistics independently.
+func (bi *bigqueryBulkIngestImpl) Serialize(ctx context.Context, writerProps *driverbase.WriterProps, schema *arrow.Schema, batches chan arrow.RecordBatch, sink driverbase.BulkIngestSink) (int64, int64, error) {
+	w, err := pqarrow.NewFileWriter(schema, sink.Sink(),
+		parquet.NewWriterProperties(
+			parquet.WithCompression(compress.Codecs.Snappy),
+			parquet.WithStats(false),
+		),
+		writerProps.ArrowWriterProps,
+	)
+	if err != nil {
+		return 0, 0, err
+	}
+
+	rows := int64(0)
+	for record := range batches {
+		err = func(record arrow.RecordBatch) error {
+			defer record.Release()
+			if record.NumRows() == 0 {
+				return nil
+			}
+			if err := w.WriteBuffered(record); err != nil {
+				return err
+			}
+			rows += int64(record.NumRows())
+			return nil
+		}(record)
+
+		if err != nil {
+			return 0, 0, err
+		} else if w.TotalBytesWritten() >= writerProps.MaxBytes {
+			break
+		}
+	}
+
+	if rows == 0 {
+		return 0, 0, nil
+	}
+	if err := w.Close(); err != nil {
+		return 0, 0, err
+	}
+	return rows, w.RowGroupTotalCompressedBytes(), nil
 }
 
 func (bi *bigqueryBulkIngestImpl) CreateTable(ctx context.Context, schema *arrow.Schema, ifTableExists driverbase.BulkIngestTableExistsBehavior, ifTableMissing driverbase.BulkIngestTableMissingBehavior) error {
